@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MGC Pricing · v14</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" />
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="left">
+      <h1 class="app-title">MGC Pricing</h1>
+      <div class="project-switch">
+        <label>Project:</label>
+        <select id="projectSelect"></select>
+        <button id="addProjectBtn" class="btn">New</button>
+        <button id="cloneProjectBtn" class="btn">Clone</button>
+        <button id="deleteProjectBtn" class="btn btn-danger">Delete</button>
+      </div>
+    </div>
+    <div class="right">
+      <button id="openFormulaBtn" class="btn primary">Formula Setup</button>
+      <div class="export-group">
+        <button id="exportPdfBtn" class="btn">Export PDF</button>
+        <button id="exportPngBtn" class="btn">Export PNG</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="sheetRoot">
+    <section class="panel panel-inputs">
+      <h2>Project Inputs</h2>
+
+      <div class="grid two-col">
+        <div class="card">
+          <h3>Teams & Time</h3>
+          <div class="row">
+            <label>Teams (project-wide)</label>
+            <input id="teamsInput" type="number" min="1" step="1"/>
+          </div>
+          <div class="row">
+            <label>Auto Days (calculated)</label>
+            <input id="autoDays" type="number" readonly />
+          </div>
+          <div class="row">
+            <label>Override Days (optional)</label>
+            <input id="daysOverride" type="number" min="0" step="1"/>
+          </div>
+          <p class="tiny-comment">Days are auto-calculated from total SqFt using an efficiency curve (1000 SqFt ≈ 5 days for 1 team; 5800 ≈ 18). Rounded up to whole days. Override if needed.</p>
+        </div>
+
+        <div class="card">
+          <h3>Expenses (Project-wide)</h3>
+          <div class="row">
+            <label>Company Transport (per trip)</label>
+            <input id="transportPerTrip" type="number" min="0" step="0.01"/>
+          </div>
+          <div class="row">
+            <label>Estimated Trips (auto)</label>
+            <input id="transportTrips" type="number" readonly/>
+          </div>
+          <div class="row">
+            <label>Daily Expenses</label>
+            <input id="dailyExpenses" type="number" min="0" step="0.01"/>
+          </div>
+          <div class="row">
+            <label>Other Costs (Lump Sum)</label>
+            <input id="otherLumpSum" type="number" min="0" step="0.01"/>
+          </div>
+          <p class="tiny-comment">Transport trips are estimated by project size. Daily expenses multiply by whole days. Lump sums allocate to areas by gypsum board cost share.</p>
+        </div>
+      </div>
+
+      <div class="grid two-col">
+        <div class="card">
+          <h3>Pricing</h3>
+          <div class="row">
+            <label>Price / SqFt (editable)</label>
+            <input id="pricePerSqft" type="number" min="0" step="0.01"/>
+          </div>
+          <div class="row">
+            <label>Profit Margin % (editable)</label>
+            <input id="profitMargin" type="number" min="0" step="0.01"/>
+          </div>
+          <p class="tiny-comment">Edit either Price/SqFt or Margin%. The other recalculates based on current total cost.</p>
+        </div>
+
+        <div class="card">
+          <h3>Manual-Qty Items (Project-wide)</h3>
+          <table class="table dense" id="manualItemsTable">
+            <thead>
+              <tr>
+                <th class="sticky-left">Item</th>
+                <th>Unit</th>
+                <th class="num">Unit Price (Rs.)</th>
+                <th class="num">Qty</th>
+                <th class="num">Cost (Rs.)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+            <tfoot>
+              <tr>
+                <td class="sticky-left right"><strong>Total</strong></td>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td class="num" id="manualItemsTotal">0</td>
+              </tr>
+            </tfoot>
+          </table>
+          <p class="tiny-comment">L-Channel, Rollers/Consumables, and Paint Brushes entered once for the whole project. Costs allocate to areas by gypsum board cost weight.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Material Unit Prices (Rs.)</h3>
+        <p class="tiny-comment">Grouped by type. Edit prices to match supplier quotes.</p>
+        <div class="grid three-col" id="unitPricesGrids"></div>
+      </div>
+
+      <div class="card">
+        <div class="area-add">
+          <h3>Add Area</h3>
+          <div class="row">
+            <label>Area Name</label>
+            <input id="newAreaName" placeholder="e.g., Lobby, Hall B" />
+          </div>
+          <div class="row">
+            <label>Work Type</label>
+            <select id="newAreaType"></select>
+          </div>
+          <div class="row">
+            <label>Area (SqFt)</label>
+            <input id="newAreaSqft" type="number" min="0" step="0.01" />
+          </div>
+          <div class="row">
+            <label>Area-specific Extra Cost (Rs.)</label>
+            <input id="newAreaExtra" type="number" min="0" step="0.01" />
+          </div>
+          <button id="addAreaBtn" class="btn primary">Add Area</button>
+        </div>
+
+        <div class="overflow">
+          <table class="table" id="areasTable">
+            <thead>
+              <tr>
+                <th>Area</th>
+                <th>Type</th>
+                <th class="num">SqFt</th>
+                <th class="num">Area Extra (Rs.)</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel panel-results">
+      <h2>Results</h2>
+
+      <div class="card">
+        <h3>Pricing & Profit Summary</h3>
+        <table class="table dense" id="pricingSummary">
+          <thead>
+            <tr>
+              <th class="sticky-left">Metric</th>
+              <th class="num">Value</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+          <tfoot>
+            <tr>
+              <td class="sticky-left right"><strong>Totals</strong></td>
+              <td class="num" id="pricingTotalsCell">–</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>Area Summary (editable price & margin)</h3>
+        <div class="overflow">
+          <table class="table" id="areaSummary">
+            <thead>
+              <tr>
+                <th>Area</th>
+                <th>Type</th>
+                <th class="num">SqFt</th>
+                <th class="num">Cost (Rs.)</th>
+                <th class="num">Price / SqFt</th>
+                <th class="num">Sell (Rs.)</th>
+                <th class="num">Profit (Rs.)</th>
+                <th class="num">Margin %</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+            <tfoot>
+              <tr>
+                <td class="right" colspan="2"><strong>Total</strong></td>
+                <td class="num" id="areaSumSqft">0</td>
+                <td class="num" id="areaSumCost">0</td>
+                <td></td>
+                <td class="num" id="areaSumSell">0</td>
+                <td class="num" id="areaSumProfit">0</td>
+                <td class="num" id="areaSumMargin">0</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Area Cost Components (by Area)</h3>
+        <div class="overflow wide-x">
+          <table class="table gridlines" id="areaComponentsTable">
+            <thead>
+              <tr id="actHeadRow">
+                <th class="sticky-left">Component</th>
+              </tr>
+            </thead>
+            <tbody id="actBody"></tbody>
+            <tfoot>
+              <tr id="actFootRow">
+                <td class="sticky-left right"><strong>Total</strong></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <p class="tiny-comment">Only cost components with non-zero total are shown. First column and header are frozen for easier scrolling.</p>
+      </div>
+
+      <div class="card">
+        <h3>Material Purchase Summary</h3>
+        <div class="overflow">
+          <table class="table" id="purchaseTable">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Item</th>
+                <th class="num">Qty (rounded)</th>
+                <th class="num">Unit</th>
+                <th class="num">Unit Price</th>
+                <th class="num">Total (Rs.)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+            <tfoot>
+              <tr>
+                <td class="right" colspan="5"><strong>Total</strong></td>
+                <td class="num" id="purchaseTotal">0</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Formula Setup Modal -->
+  <div id="formulaModal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h3>Formula Setup (project-specific)</h3>
+        <button id="closeFormulaBtn" class="btn">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="grid two-col">
+          <div class="card">
+            <h4>Labour Cost / SqFt</h4>
+            <table class="table dense" id="labourTable">
+              <thead>
+                <tr>
+                  <th>Type of Work</th>
+                  <th class="num">Gypsum Labour</th>
+                  <th class="num">Putty/Paint Labour</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <h4>Material Coefficients</h4>
+            <p class="tiny-comment">Qty = SqFt × Coeff × (1 + Waste%). Rounding: round up to next pack or unit as specified.</p>
+            <div class="overflow">
+              <table class="table dense" id="coeffTable">
+                <thead>
+                  <tr>
+                    <th>Type of Work</th>
+                    <th>Item</th>
+                    <th class="num">Coeff/SqFt</th>
+                    <th class="num">Waste %</th>
+                    <th>Rounding</th>
+                    <th class="num">Pack Size</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
